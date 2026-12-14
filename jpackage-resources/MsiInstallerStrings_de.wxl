@@ -1,0 +1,21 @@
+﻿<?xml version = '1.0' encoding = 'utf-8'?>
+<WixLocalization Culture="de-de" xmlns="http://schemas.microsoft.com/wix/2006/localization" Codepage="950">
+  <String Id="MainFeatureTitle">Hauptfeature</String>
+  <String Id="DowngradeErrorMessage">Eine h繹here Version von [ProductName] ist bereits installiert. Downgrades sind deaktiviert. Setup wird jetzt beendet.</String>
+  <String Id="DisallowUpgradeErrorMessage">Eine niedrigere Version von [ProductName] ist bereits installiert. Upgrades sind deaktiviert. Setup wird jetzt beendet.</String>
+
+  <String Id="ShortcutPromptDlg_Title">[ProductName]-Setup</String>
+  <String Id="ShortcutPromptDlgTitle">{\WixUI_Font_Title}-Verkn羹pfungen</String>
+  <String Id="ShortcutPromptDlgBannerBitmap">WixUI_Bmp_Banner</String>
+  <String Id="ShortcutPromptDlgDescription">W瓣hlen Sie die zu erstellenden Verkn羹pfungen aus.</String>
+  <String Id="ShortcutPromptDlgDesktopShortcutControlLabel">Desktopverkn羹pfung(en) erstellen</String>
+  <String Id="ShortcutPromptDlgStartMenuShortcutControlLabel">Startmen羹verkn羹pfung(en) erstellen</String>
+
+  <String Id="InstallDirNotEmptyDlg_Title">[ProductName]-Setup</String>
+  <String Id="InstallDirNotEmptyDlgInstallDirExistMessage">Der Ordner [INSTALLDIR] ist bereits vorhanden. M繹chten Sie diesen Ordner trotzdem installieren?</String>
+
+  <String Id="ContextMenuCommandLabel">Mit [ProductName] 繹ffnen</String>
+
+  <String Id="OsConditionMessage">[ProductName][ProductVersion] wird unter dieser Windows-Version nicht unterst羹tzt</String>
+</WixLocalization>
+
