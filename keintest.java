@@ -415,11 +415,20 @@ public class keintest {
         }
 
         private void releaseCharactersAbove(FallingCharacter support) {
-            for (FallingCharacter character : fallingCharacters) {
-                if (character != support
-                        && character.y < support.y
-                        && horizontalOverlap(character, support)) {
-                    character.settled = false;
+            List<FallingCharacter> releasedSupports = new ArrayList<>();
+            Set<FallingCharacter> releasedCharacters = new HashSet<>();
+            releasedSupports.add(support);
+            releasedCharacters.add(support);
+
+            for (int i = 0; i < releasedSupports.size(); i++) {
+                FallingCharacter releasedSupport = releasedSupports.get(i);
+                for (FallingCharacter character : fallingCharacters) {
+                    if (character.y < releasedSupport.y
+                            && horizontalOverlap(character, releasedSupport)
+                            && releasedCharacters.add(character)) {
+                        character.settled = false;
+                        releasedSupports.add(character);
+                    }
                 }
             }
         }
