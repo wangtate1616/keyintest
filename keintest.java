@@ -72,7 +72,7 @@ public class keintest {
     private static final int MENU_WIDTH = (SIDE_PANEL_WIDTH - 24) * 2 / 3;
     private static final int ACTION_BUTTON_WIDTH = 120;
     private static final int ACTION_BUTTON_HEIGHT = 40;
-    private static final int ACTION_BUTTON_GAP = 40;
+    private static final int ACTION_BUTTON_GAP = 8;
     private static final int WINDOW_WIDTH = PLAY_WIDTH + SIDE_PANEL_WIDTH;
     private static final int BOTTOM_MARGIN = 58;
     private static final int FALL_TIMER_INTERVAL_MS = 32;
@@ -187,7 +187,8 @@ public class keintest {
         gamePaused = false;
         startTimeMillis = System.currentTimeMillis();
         endTimeMillis = 0;
-        gamePanel.setActionButtonText("暫停");
+        gamePanel.setPauseButtonText("暫停");
+        gamePanel.setPauseButtonEnabled(true);
         gamePanel.setDurationSelectionEnabled(false);
         gamePanel.setDifficultySelectionEnabled(false);
         gamePanel.spawnCharacters(INITIAL_SPAWN_COUNT);
@@ -209,11 +210,12 @@ public class keintest {
         pauseStartedAtMillis = 0;
         startTimeMillis = 0;
         endTimeMillis = 0;
-        gamePanel.setActionButtonText("結束");
+        gamePanel.setPauseButtonText("暫停");
+        gamePanel.setPauseButtonEnabled(false);
         gamePanel.setDurationSelectionEnabled(true);
         gamePanel.setDifficultySelectionEnabled(true);
         gamePanel.resetGame();
-        gamePanel.requestFocusInWindow();
+        startGame(gamePanel);
     }
 
     private long remainingTimeMillis() {
@@ -239,7 +241,7 @@ public class keintest {
             pauseStartedAtMillis = System.currentTimeMillis();
             fallTimer.stop();
             spawnTimer.stop();
-            gamePanel.setActionButtonText("繼續");
+            gamePanel.setPauseButtonText("繼續");
             message = "已暫停";
         } else {
             startTimeMillis += System.currentTimeMillis() - pauseStartedAtMillis;
@@ -247,7 +249,7 @@ public class keintest {
             gamePaused = false;
             fallTimer.start();
             spawnTimer.start();
-            gamePanel.setActionButtonText("暫停");
+            gamePanel.setPauseButtonText("暫停");
             message = "";
         }
         gamePanel.repaint();
@@ -266,7 +268,7 @@ public class keintest {
                 gamePanel.getVisibleCharactersInReadingOrder());
         gamePanel.setDurationSelectionEnabled(true);
         gamePanel.setDifficultySelectionEnabled(true);
-        gamePanel.setActionButtonText("離開");
+        gamePanel.setPauseButtonEnabled(false);
         message = "時間到！";
         gamePanel.repaint();
     }
@@ -364,6 +366,7 @@ public class keintest {
 
     private final class GamePanel extends JPanel implements InputMethodRequests {
         private final RoundedGameButton endButton = new RoundedGameButton("結束");
+        private final RoundedGameButton pauseButton = new RoundedGameButton("暫停");
         private final RoundedGameButton restartButton =
                 new RoundedGameButton("重新開始");
         private final JSlider soundSlider = new JSlider(0, 100, 50);
@@ -404,18 +407,22 @@ public class keintest {
             endButton.setFont(new Font("Microsoft JhengHei", Font.PLAIN,
                     scaledFontSize(14)));
             endButton.setFocusable(false);
-            endButton.addActionListener(event -> {
-                if (!gameStarted || gameFinished) {
-                    endAction.run();
-                } else {
-                    togglePause(this);
-                }
-            });
+            endButton.addActionListener(event -> endAction.run());
             add(endButton);
+
+            setActionButtonBounds(pauseButton,
+                    844 + (36 - ACTION_BUTTON_HEIGHT) / 2
+                            - ACTION_BUTTON_HEIGHT - ACTION_BUTTON_GAP);
+            pauseButton.setFont(new Font("Microsoft JhengHei", Font.PLAIN,
+                    scaledFontSize(14)));
+            pauseButton.setFocusable(false);
+            pauseButton.setEnabled(false);
+            pauseButton.addActionListener(event -> togglePause(this));
+            add(pauseButton);
 
             setActionButtonBounds(restartButton,
                     844 + (36 - ACTION_BUTTON_HEIGHT) / 2
-                            - ACTION_BUTTON_HEIGHT - ACTION_BUTTON_GAP);
+                            - 2 * (ACTION_BUTTON_HEIGHT + ACTION_BUTTON_GAP));
             restartButton.setFont(new Font("Microsoft JhengHei", Font.PLAIN,
                     scaledFontSize(14)));
             restartButton.setFocusable(false);
@@ -505,7 +512,7 @@ public class keintest {
             int sliderWidth = 110;
             soundSlider.setBounds(
                     scaledSize(PLAY_WIDTH + (SIDE_PANEL_WIDTH - sliderWidth) / 2),
-                    scaledSize(675),
+                    scaledSize(655),
                     scaledSize(sliderWidth), scaledSize(50));
             soundSlider.setFocusable(false);
             soundSlider.setOpaque(false);
@@ -719,8 +726,12 @@ public class keintest {
             difficultySelector.setEnabled(enabled);
         }
 
-        private void setActionButtonText(String text) {
-            endButton.setText(text);
+        private void setPauseButtonText(String text) {
+            pauseButton.setText(text);
+        }
+
+        private void setPauseButtonEnabled(boolean enabled) {
+            pauseButton.setEnabled(enabled);
         }
 
         private void resetGame() {
@@ -924,7 +935,7 @@ public class keintest {
             g2.setColor(new Color(80, 80, 80));
             g2.drawRect(infoFrameX, 20, infoFrameWidth, 100);
             g2.drawRect(infoFrameX, 130, infoFrameWidth, 120);
-            g2.drawRect(infoFrameX, 630, infoFrameWidth, 120);
+            g2.drawRect(infoFrameX, 615, infoFrameWidth, 115);
 
             g2.setColor(new Color(245, 245, 245));
             g2.setFont(titleFont.deriveFont(20f * TEXT_SCALE));
@@ -960,7 +971,7 @@ public class keintest {
             g2.drawRect(menuFrameX, 560, menuFrameWidth, 44);
             g2.setFont(statusFont.deriveFont(14f * TEXT_SCALE));
             g2.setColor(new Color(220, 220, 220));
-            drawCenteredText(g2, "聲音大小", sidePanelCenter, 660);
+            drawCenteredText(g2, "聲音大小", sidePanelCenter, 640);
 
             g2.setFont(chineseFont);
             for (FallingCharacter character : fallingCharacters) {
