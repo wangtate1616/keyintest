@@ -13,9 +13,13 @@ import java.awt.image.BufferedImage;
 import java.awt.font.TextHitInfo;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
+import java.awt.event.ActionEvent;
+import java.awt.event.ActionListener;
 import java.awt.event.InputMethodEvent;
 import java.awt.event.InputMethodListener;
 import java.awt.im.InputMethodRequests;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.text.AttributedCharacterIterator;
@@ -39,7 +43,6 @@ import javax.sound.sampled.AudioFormat;
 import javax.sound.sampled.AudioSystem;
 import javax.sound.sampled.LineUnavailableException;
 import javax.sound.sampled.SourceDataLine;
-import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.JFrame;
@@ -52,19 +55,30 @@ import javax.swing.Timer;
 
 public class keintest {
     private static final int SOURCE_CHARACTER_COUNT = 4808;
-    private static final int EASY_CHARACTER_COUNT = 1200;
+    private static final int[] DIFFICULTY_CHARACTER_COUNTS = {
+        1500, 2500, SOURCE_CHARACTER_COUNT
+    };
+    private static final String[] DIFFICULTY_OPTIONS = {
+        "簡單", "普通", "困難"
+    };
     private static final CharacterPool COMMON_CHARACTER_POOL =
             loadCommonCharacterPool();
 
     private static final double UI_SCALE = 0.9;
-    private static final int WINDOW_WIDTH = 1120;
+    private static final float TEXT_SCALE = 1.1f;
     private static final int WINDOW_HEIGHT = 900;
-    private static final int SIDE_PANEL_WIDTH = 156;
-    private static final int PLAY_WIDTH = WINDOW_WIDTH - SIDE_PANEL_WIDTH;
+    private static final int PLAY_WIDTH = 964;
+    private static final int SIDE_PANEL_WIDTH = 190;
+    private static final int MENU_WIDTH = (SIDE_PANEL_WIDTH - 24) * 2 / 3;
+    private static final int ACTION_BUTTON_WIDTH = 120;
+    private static final int ACTION_BUTTON_HEIGHT = 40;
+    private static final int ACTION_BUTTON_GAP = 40;
+    private static final int WINDOW_WIDTH = PLAY_WIDTH + SIDE_PANEL_WIDTH;
     private static final int BOTTOM_MARGIN = 58;
     private static final int FALL_TIMER_INTERVAL_MS = 32;
     private static final double INITIAL_FALL_SPEED = 1.0;
     private static final double MAX_FALL_SPEED = 2.0;
+    private static final int CHARACTER_CORNER_RADIUS = 12;
     private static final int SPAWN_INTERVAL_MS = 800;
     private static final int SPAWN_COUNT_PER_INTERVAL = 1;
     private static final int INITIAL_SPAWN_COUNT = 4;
@@ -94,18 +108,25 @@ public class keintest {
     private final List<FlyingCharacter> flyingCharacters = new ArrayList<>();
     private final Deque<Character> prioritizedCharactersForNextGame =
             new ArrayDeque<>();
-    private final Font chineseFont = new Font("Microsoft JhengHei", Font.BOLD, 26);
-    private final Font statusFont = new Font("Microsoft JhengHei", Font.PLAIN, 18);
-    private final Font titleFont = new Font("Microsoft JhengHei", Font.BOLD, 24);
-    private final Font averageFont = new Font("Microsoft JhengHei", Font.BOLD, 36);
+    private final Font chineseFont = new Font(
+            "Microsoft JhengHei", Font.BOLD, fontSize(26));
+    private final Font statusFont = new Font(
+            "Microsoft JhengHei", Font.PLAIN, fontSize(18));
+    private final Font titleFont = new Font(
+            "Microsoft JhengHei", Font.BOLD, fontSize(24));
+    private final Font averageFont = new Font(
+            "Microsoft JhengHei", Font.BOLD, fontSize(36));
     private long startTimeMillis;
     private long endTimeMillis;
     private int sessionLimitMillis = DEFAULT_SESSION_LIMIT_MS;
     private int score;
     private int missed;
+    private int difficultyIndex = 0;
     private String message = "";
     private boolean gameStarted;
     private boolean gameFinished;
+    private boolean gamePaused;
+    private long pauseStartedAtMillis;
     private Timer fallTimer;
     private Timer spawnTimer;
 
@@ -129,9 +150,11 @@ public class keintest {
             }
         });
         frame.setResizable(false);
+        frame.setAlwaysOnTop(true);
         frame.add(gamePanel);
         frame.pack();
-        frame.setLocationRelativeTo(null);
+        Dimension screenSize = java.awt.Toolkit.getDefaultToolkit().getScreenSize();
+        frame.setLocation((screenSize.width - frame.getWidth()) / 2, 0);
         frame.setVisible(true);
         gamePanel.requestFocusInWindow();
 
@@ -161,9 +184,12 @@ public class keintest {
 
         gameStarted = true;
         gameFinished = false;
+        gamePaused = false;
         startTimeMillis = System.currentTimeMillis();
         endTimeMillis = 0;
+        gamePanel.setActionButtonText("暫停");
         gamePanel.setDurationSelectionEnabled(false);
+        gamePanel.setDifficultySelectionEnabled(false);
         gamePanel.spawnCharacters(INITIAL_SPAWN_COUNT);
         gamePanel.repaint();
         fallTimer.start();
@@ -179,9 +205,13 @@ public class keintest {
         spawnTimer.stop();
         gameStarted = false;
         gameFinished = false;
+        gamePaused = false;
+        pauseStartedAtMillis = 0;
         startTimeMillis = 0;
         endTimeMillis = 0;
+        gamePanel.setActionButtonText("結束");
         gamePanel.setDurationSelectionEnabled(true);
+        gamePanel.setDifficultySelectionEnabled(true);
         gamePanel.resetGame();
         gamePanel.requestFocusInWindow();
     }
@@ -193,9 +223,34 @@ public class keintest {
         if (gameFinished) {
             return 0;
         }
+        long currentTimeMillis = gamePaused
+                ? pauseStartedAtMillis : System.currentTimeMillis();
         return Math.max(0,
                 sessionLimitMillis
-                        - (System.currentTimeMillis() - startTimeMillis));
+                        - (currentTimeMillis - startTimeMillis));
+    }
+
+    private void togglePause(GamePanel gamePanel) {
+        if (!gameStarted || gameFinished) {
+            return;
+        }
+        if (!gamePaused) {
+            gamePaused = true;
+            pauseStartedAtMillis = System.currentTimeMillis();
+            fallTimer.stop();
+            spawnTimer.stop();
+            gamePanel.setActionButtonText("繼續");
+            message = "已暫停";
+        } else {
+            startTimeMillis += System.currentTimeMillis() - pauseStartedAtMillis;
+            pauseStartedAtMillis = 0;
+            gamePaused = false;
+            fallTimer.start();
+            spawnTimer.start();
+            gamePanel.setActionButtonText("暫停");
+            message = "";
+        }
+        gamePanel.repaint();
     }
 
     private void finishGame(GamePanel gamePanel) {
@@ -203,12 +258,15 @@ public class keintest {
             return;
         }
         gameFinished = true;
+        gamePaused = false;
         endTimeMillis = startTimeMillis + sessionLimitMillis;
         fallTimer.stop();
         spawnTimer.stop();
         prioritizedCharactersForNextGame.addAll(
                 gamePanel.getVisibleCharactersInReadingOrder());
         gamePanel.setDurationSelectionEnabled(true);
+        gamePanel.setDifficultySelectionEnabled(true);
+        gamePanel.setActionButtonText("離開");
         message = "時間到！";
         gamePanel.repaint();
     }
@@ -222,13 +280,95 @@ public class keintest {
     }
 
     private static int scaledFontSize(int size) {
-        return Math.max(1, (int) Math.round(size * UI_SCALE));
+        return Math.max(1, (int) Math.round(size * UI_SCALE * TEXT_SCALE));
+    }
+
+    private static int fontSize(int size) {
+        return Math.max(1, Math.round(size * TEXT_SCALE));
+    }
+
+    private static final class RoundedGameButton extends JPanel {
+        private static final int CORNER_RADIUS = 12;
+        private final List<ActionListener> actionListeners = new ArrayList<>();
+        private String text;
+        private boolean pressed;
+
+        private RoundedGameButton(String text) {
+            this.text = text;
+            setOpaque(false);
+            setBackground(new Color(48, 48, 48));
+            setForeground(new Color(240, 240, 240));
+            setFocusable(false);
+            addMouseListener(new MouseAdapter() {
+                @Override
+                public void mousePressed(MouseEvent event) {
+                    pressed = isEnabled() && contains(event.getPoint());
+                    repaint();
+                }
+
+                @Override
+                public void mouseReleased(MouseEvent event) {
+                    boolean activate = pressed && isEnabled()
+                            && contains(event.getPoint());
+                    pressed = false;
+                    repaint();
+                    if (activate) {
+                        ActionEvent actionEvent = new ActionEvent(
+                                RoundedGameButton.this,
+                                ActionEvent.ACTION_PERFORMED,
+                                RoundedGameButton.this.text);
+                        for (ActionListener listener : actionListeners) {
+                            listener.actionPerformed(actionEvent);
+                        }
+                    }
+                }
+            });
+        }
+
+        private void addActionListener(ActionListener listener) {
+            actionListeners.add(listener);
+        }
+
+        private void setText(String text) {
+            this.text = text;
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics graphics) {
+            Graphics2D g2 = (Graphics2D) graphics.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                    RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
+                    RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            if (pressed) {
+                g2.setColor(new Color(56, 76, 100));
+            } else {
+                g2.setPaint(new java.awt.GradientPaint(
+                        0, 0, new Color(58, 72, 90),
+                        0, getHeight(), new Color(38, 38, 38)));
+            }
+            g2.fillRoundRect(0, 0, getWidth(), getHeight(),
+                    CORNER_RADIUS, CORNER_RADIUS);
+            g2.setFont(getFont());
+            g2.setColor(isEnabled()
+                    ? getForeground() : getForeground().darker());
+            FontMetrics metrics = g2.getFontMetrics();
+            int textX = (getWidth() - metrics.stringWidth(text)) / 2;
+            int textY = (getHeight() - metrics.getHeight()) / 2
+                    + metrics.getAscent();
+            g2.drawString(text, textX, textY);
+            g2.dispose();
+        }
     }
 
     private final class GamePanel extends JPanel implements InputMethodRequests {
-        private final JButton endButton = new JButton("結束");
-        private final JButton restartButton = new JButton("重新開始");
+        private final RoundedGameButton endButton = new RoundedGameButton("結束");
+        private final RoundedGameButton restartButton =
+                new RoundedGameButton("重新開始");
         private final JSlider soundSlider = new JSlider(0, 100, 50);
+        private final JComboBox<String> difficultySelector =
+                new JComboBox<>(DIFFICULTY_OPTIONS);
         private final JComboBox<String> durationSelector =
                 new JComboBox<>(SESSION_LIMIT_OPTIONS);
         private final RandomCharacterTable characterTable =
@@ -247,6 +387,8 @@ public class keintest {
             setBackground(new Color(12, 12, 12));
             setFocusable(true);
             enableInputMethods(true);
+            characterTable.reset(
+                    DIFFICULTY_CHARACTER_COUNTS[difficultyIndex]);
             fontCache = new FontCache(
                     getFontMetrics(chineseFont),
                     COMMON_CHARACTER_POOL.characters);
@@ -257,39 +399,33 @@ public class keintest {
                 horizontalBuckets.add(new ArrayList<>());
             }
 
-            endButton.setBounds(
-                    scaledSize(PLAY_WIDTH + (SIDE_PANEL_WIDTH - 140) / 2),
-                    scaledSize(844),
-                    scaledSize(140), scaledSize(36));
+            setActionButtonBounds(endButton,
+                    844 + (36 - ACTION_BUTTON_HEIGHT) / 2);
             endButton.setFont(new Font("Microsoft JhengHei", Font.PLAIN,
-                    scaledFontSize(18)));
-            endButton.setBackground(new Color(38, 38, 38));
-            endButton.setForeground(new Color(240, 240, 240));
-            endButton.setBorder(javax.swing.BorderFactory.createLineBorder(
-                    new Color(80, 80, 80)));
-            endButton.setOpaque(true);
+                    scaledFontSize(14)));
             endButton.setFocusable(false);
-            endButton.addActionListener(event -> endAction.run());
+            endButton.addActionListener(event -> {
+                if (!gameStarted || gameFinished) {
+                    endAction.run();
+                } else {
+                    togglePause(this);
+                }
+            });
             add(endButton);
 
-            restartButton.setBounds(
-                    scaledSize(PLAY_WIDTH + (SIDE_PANEL_WIDTH - 140) / 2),
-                    scaledSize(790),
-                    scaledSize(140), scaledSize(36));
+            setActionButtonBounds(restartButton,
+                    844 + (36 - ACTION_BUTTON_HEIGHT) / 2
+                            - ACTION_BUTTON_HEIGHT - ACTION_BUTTON_GAP);
             restartButton.setFont(new Font("Microsoft JhengHei", Font.PLAIN,
-                    scaledFontSize(18)));
-            restartButton.setBackground(new Color(38, 38, 38));
-            restartButton.setForeground(new Color(240, 240, 240));
-            restartButton.setBorder(javax.swing.BorderFactory.createLineBorder(
-                    new Color(80, 80, 80)));
-            restartButton.setOpaque(true);
+                    scaledFontSize(14)));
             restartButton.setFocusable(false);
             restartButton.addActionListener(event -> restartAction.run());
             add(restartButton);
+            setComponentZOrder(endButton, 0);
 
             durationSelector.setBounds(
-                    scaledSize(PLAY_WIDTH + 12), scaledSize(565),
-                    scaledSize(SIDE_PANEL_WIDTH - 24), scaledSize(34));
+                    scaledSize(PLAY_WIDTH + (SIDE_PANEL_WIDTH - MENU_WIDTH) / 2),
+                    scaledSize(565), scaledSize(MENU_WIDTH), scaledSize(34));
             durationSelector.setSelectedIndex(1);
             durationSelector.setFont(new Font("Microsoft JhengHei",
                     Font.PLAIN, scaledFontSize(16)));
@@ -323,10 +459,53 @@ public class keintest {
             });
             add(durationSelector);
 
+            difficultySelector.setBounds(
+                    scaledSize(PLAY_WIDTH + (SIDE_PANEL_WIDTH - MENU_WIDTH) / 2),
+                    scaledSize(465), scaledSize(MENU_WIDTH), scaledSize(34));
+            difficultySelector.setSelectedIndex(difficultyIndex);
+            difficultySelector.setFont(new Font("Microsoft JhengHei",
+                    Font.PLAIN, scaledFontSize(16)));
+            difficultySelector.setBackground(new Color(38, 38, 38));
+            difficultySelector.setForeground(new Color(240, 240, 240));
+            difficultySelector.setBorder(javax.swing.BorderFactory.createLineBorder(
+                    new Color(80, 80, 80)));
+            difficultySelector.setFocusable(false);
+            difficultySelector.setRenderer(new DefaultListCellRenderer() {
+                @Override
+                public Component getListCellRendererComponent(
+                        JList<?> list, Object value, int index,
+                        boolean isSelected, boolean cellHasFocus) {
+                    super.getListCellRendererComponent(
+                            list, value, index, isSelected, cellHasFocus);
+                    setBackground(isSelected
+                            ? new Color(50, 80, 120)
+                            : new Color(38, 38, 38));
+                    setForeground(new Color(240, 240, 240));
+                    setHorizontalAlignment(SwingConstants.CENTER);
+                    return this;
+                }
+            });
+            difficultySelector.addActionListener(event -> {
+                int selectedIndex = difficultySelector.getSelectedIndex();
+                if (selectedIndex < 0 || selectedIndex == difficultyIndex) {
+                    return;
+                }
+                difficultyIndex = selectedIndex;
+                characterTable.reset(
+                        DIFFICULTY_CHARACTER_COUNTS[difficultyIndex]);
+                prioritizedCharactersForNextGame.clear();
+                if (gameStarted || gameFinished) {
+                    restartGame(this);
+                } else {
+                    resetGame();
+                }
+            });
+            add(difficultySelector);
+
             int sliderWidth = 110;
             soundSlider.setBounds(
                     scaledSize(PLAY_WIDTH + (SIDE_PANEL_WIDTH - sliderWidth) / 2),
-                    scaledSize(700),
+                    scaledSize(675),
                     scaledSize(sliderWidth), scaledSize(50));
             soundSlider.setFocusable(false);
             soundSlider.setOpaque(false);
@@ -376,6 +555,14 @@ public class keintest {
             });
         }
 
+        private void setActionButtonBounds(RoundedGameButton button, int y) {
+            button.setBounds(
+                    scaledSize(PLAY_WIDTH + (SIDE_PANEL_WIDTH - ACTION_BUTTON_WIDTH) / 2),
+                    scaledSize(y),
+                    scaledSize(ACTION_BUTTON_WIDTH),
+                    scaledSize(ACTION_BUTTON_HEIGHT));
+        }
+
         private void handleTypedCharacter(char typed) {
             if (Character.isISOControl(typed)) {
                 return;
@@ -385,6 +572,9 @@ public class keintest {
                 return;
             }
             if (!gameStarted) {
+                return;
+            }
+            if (gamePaused) {
                 return;
             }
             if (gameStarted && remainingTimeMillis() <= 0) {
@@ -523,6 +713,14 @@ public class keintest {
 
         private void setDurationSelectionEnabled(boolean enabled) {
             durationSelector.setEnabled(enabled);
+        }
+
+        private void setDifficultySelectionEnabled(boolean enabled) {
+            difficultySelector.setEnabled(enabled);
+        }
+
+        private void setActionButtonText(String text) {
+            endButton.setText(text);
         }
 
         private void resetGame() {
@@ -721,47 +919,59 @@ public class keintest {
             g2.drawString(message, 18, WINDOW_HEIGHT - 8);
 
             int sidePanelCenter = PLAY_WIDTH + SIDE_PANEL_WIDTH / 2;
+            int infoFrameWidth = SIDE_PANEL_WIDTH - 26;
+            int infoFrameX = PLAY_WIDTH + (SIDE_PANEL_WIDTH - infoFrameWidth) / 2;
+            g2.setColor(new Color(80, 80, 80));
+            g2.drawRect(infoFrameX, 20, infoFrameWidth, 100);
+            g2.drawRect(infoFrameX, 130, infoFrameWidth, 120);
+            g2.drawRect(infoFrameX, 630, infoFrameWidth, 120);
+
             g2.setColor(new Color(245, 245, 245));
-            g2.setFont(titleFont.deriveFont(20f));
-            drawCenteredText(g2, "倒數計時", sidePanelCenter, 58);
-            g2.setFont(averageFont.deriveFont(28f));
+            g2.setFont(titleFont.deriveFont(20f * TEXT_SCALE));
+            drawCenteredText(g2, "倒數計時", sidePanelCenter, 54);
+            g2.setFont(averageFont.deriveFont(28f * TEXT_SCALE));
             g2.setColor(new Color(100, 170, 255));
             long remainingSeconds = (remainingTimeMillis() + 999) / 1000;
             String countdown = String.format("%02d:%02d",
                     remainingSeconds / 60, remainingSeconds % 60);
-            drawCenteredText(g2, countdown, sidePanelCenter, 102);
-            g2.setFont(statusFont.deriveFont(16f));
+            drawCenteredText(g2, countdown, sidePanelCenter, 98);
+            g2.setFont(statusFont.deriveFont(16f * TEXT_SCALE));
             g2.setColor(new Color(190, 190, 190));
             drawCenteredText(g2, "遊戲時間", sidePanelCenter, 555);
-            g2.setFont(titleFont.deriveFont(20f));
+            g2.setFont(titleFont.deriveFont(20f * TEXT_SCALE));
             g2.setColor(new Color(245, 245, 245));
-            drawCenteredText(g2, "打字速度", sidePanelCenter, 205);
-            g2.setFont(averageFont.deriveFont(28f));
+            drawCenteredText(g2, "打字速度", sidePanelCenter, 164);
+            g2.setFont(averageFont.deriveFont(28f * TEXT_SCALE));
             g2.setColor(new Color(100, 170, 255));
             drawCenteredText(g2,
                     String.format("%.1f", averageCharactersPerMinute()),
-                    sidePanelCenter, 250);
-            g2.setFont(statusFont.deriveFont(14f));
+                    sidePanelCenter, 210);
+            g2.setFont(statusFont.deriveFont(14f * TEXT_SCALE));
             g2.setColor(new Color(190, 190, 190));
-            drawCenteredText(g2, "平均每分鐘字數", sidePanelCenter, 270);
+            drawCenteredText(g2, "平均每分鐘字數", sidePanelCenter, 232);
 
+            g2.setFont(statusFont.deriveFont(16f * TEXT_SCALE));
+            g2.setColor(new Color(190, 190, 190));
+            drawCenteredText(g2, "字庫難度", sidePanelCenter, 455);
             g2.setColor(new Color(80, 80, 80));
-            g2.drawRect(PLAY_WIDTH + 8, 560,
-                    SIDE_PANEL_WIDTH - 16, 44);
-            g2.drawRect(PLAY_WIDTH + 12, 650,
-                    SIDE_PANEL_WIDTH - 24, 120);
-            g2.setFont(statusFont.deriveFont(14f));
+            int menuFrameWidth = MENU_WIDTH + 16;
+            int menuFrameX = PLAY_WIDTH + (SIDE_PANEL_WIDTH - menuFrameWidth) / 2;
+            g2.drawRect(menuFrameX, 460, menuFrameWidth, 44);
+            g2.drawRect(menuFrameX, 560, menuFrameWidth, 44);
+            g2.setFont(statusFont.deriveFont(14f * TEXT_SCALE));
             g2.setColor(new Color(220, 220, 220));
-            drawCenteredText(g2, "聲音大小", sidePanelCenter, 680);
+            drawCenteredText(g2, "聲音大小", sidePanelCenter, 660);
 
             g2.setFont(chineseFont);
             for (FallingCharacter character : fallingCharacters) {
                 g2.setColor(new Color(32, 32, 32));
-                g2.fillRect(character.x, character.y,
-                        character.width, character.height);
+                g2.fillRoundRect(character.x, character.y,
+                        character.width, character.height,
+                        CHARACTER_CORNER_RADIUS, CHARACTER_CORNER_RADIUS);
                 g2.setColor(new Color(100, 170, 255));
-                g2.drawRect(character.x, character.y,
-                        character.width - 1, character.height - 1);
+                g2.drawRoundRect(character.x, character.y,
+                        character.width - 1, character.height - 1,
+                        CHARACTER_CORNER_RADIUS, CHARACTER_CORNER_RADIUS);
 
                 int textX = character.x
                         + (character.width
@@ -775,11 +985,13 @@ public class keintest {
                 g2.setComposite(AlphaComposite.getInstance(
                         AlphaComposite.SRC_OVER, character.alpha));
                 g2.setColor(new Color(32, 32, 32));
-                g2.fillRect(character.x, character.y,
-                        character.width, character.height);
+                g2.fillRoundRect(character.x, character.y,
+                        character.width, character.height,
+                        CHARACTER_CORNER_RADIUS, CHARACTER_CORNER_RADIUS);
                 g2.setColor(new Color(100, 170, 255));
-                g2.drawRect(character.x, character.y,
-                        character.width - 1, character.height - 1);
+                g2.drawRoundRect(character.x, character.y,
+                        character.width - 1, character.height - 1,
+                        CHARACTER_CORNER_RADIUS, CHARACTER_CORNER_RADIUS);
 
                 int textX = character.x
                         + (character.width
@@ -795,8 +1007,10 @@ public class keintest {
                 int compositionBarY = compositionBarY();
                 int compositionBarHeight = compositionBarHeight();
                 int compositionBarWidth = compositionBarWidth();
-                Font compositionLabelFont = statusFont.deriveFont(14f);
-                Font compositionTextFont = statusFont.deriveFont(28f);
+                Font compositionLabelFont =
+                        statusFont.deriveFont(14f * TEXT_SCALE);
+                Font compositionTextFont =
+                        statusFont.deriveFont(28f * TEXT_SCALE);
                 FontMetrics compositionMetrics = getFontMetrics(
                         compositionTextFont);
                 String visibleComposition = fitTextToWidth(
@@ -858,8 +1072,8 @@ public class keintest {
         }
 
         private double averageCharactersPerMinute() {
-            long endMillis = gameFinished
-                    ? endTimeMillis : System.currentTimeMillis();
+            long endMillis = gameFinished ? endTimeMillis
+                    : gamePaused ? pauseStartedAtMillis : System.currentTimeMillis();
             long elapsedMillis = endMillis - startTimeMillis;
             if (elapsedMillis <= 0) {
                 return 0.0;
@@ -952,7 +1166,7 @@ public class keintest {
                             "教育部常用字範本格式不正確");
                 }
 
-                char[] characters = new char[EASY_CHARACTER_COUNT];
+                char[] characters = new char[SOURCE_CHARACTER_COUNT];
                 Set<Character> seen = new HashSet<>();
                 String line;
                 int index = 0;
@@ -971,9 +1185,7 @@ public class keintest {
                         throw new IllegalStateException(
                                 "教育部常用字頻率不正確");
                     }
-                    if (index < EASY_CHARACTER_COUNT) {
-                        characters[index] = columns[0].charAt(0);
-                    }
+                    characters[index] = columns[0].charAt(0);
                     index++;
                 }
 
@@ -1003,18 +1215,28 @@ public class keintest {
     private static final class RandomCharacterTable {
         private final char[] characters;
         private final char[] originalCharacters;
+        private int characterCount;
         private int remaining;
 
         private RandomCharacterTable(CharacterPool characterPool) {
             originalCharacters = characterPool.characters.clone();
             characters = originalCharacters.clone();
-            remaining = characters.length;
+            characterCount = characters.length;
+            remaining = characterCount;
         }
 
         private void reset() {
+            reset(characterCount);
+        }
+
+        private void reset(int count) {
+            if (count < 1 || count > originalCharacters.length) {
+                throw new IllegalArgumentException("字庫數量超出範圍");
+            }
+            characterCount = count;
             System.arraycopy(originalCharacters, 0,
-                    characters, 0, originalCharacters.length);
-            remaining = characters.length;
+                    characters, 0, characterCount);
+            remaining = characterCount;
         }
 
         private Character select(Random random) {
