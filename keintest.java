@@ -935,7 +935,6 @@ public class keintest {
             g2.setColor(new Color(80, 80, 80));
             g2.drawRect(infoFrameX, 20, infoFrameWidth, 100);
             g2.drawRect(infoFrameX, 130, infoFrameWidth, 120);
-            g2.drawRect(infoFrameX, 615, infoFrameWidth, 115);
 
             g2.setColor(new Color(245, 245, 245));
             g2.setFont(titleFont.deriveFont(20f * TEXT_SCALE));
